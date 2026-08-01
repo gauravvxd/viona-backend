@@ -33,157 +33,214 @@ All errors funnel through a small set of exception handlers registered in `main.
 - Refresh tokens are currently stateless JWTs rather than being persisted server-side, so there's no way to revoke a single refresh token before it expires (a logout endpoint that blacklists tokens, e.g. via Redis, would be the natural next step).
 - Alembic is included in requirements for migrations, but the current setup uses `Base.metadata.create_all()` on startup for simplicity — a real production rollout should switch to versioned Alembic migrations.
 - Test coverage focuses on the auth and profile happy/error paths; broader coverage (token expiry edge cases, concurrent registration) would be the next addition given more time.
-# Calendar & Timetable API Design
 
-## Calendar APIs
+
+## Calendar & Timetable API Design
+
+The Calendar Engine is responsible for generating and managing calendar events based on the user's timetable, exams, and assignments. It provides APIs for creating, updating, retrieving, and deleting calendar events, as well as generating daily schedules and upcoming events. These APIs are designed to keep the frontend synchronized with the user's academic schedule.
 
 ### Generate Calendar Events
 
-POST /api/v1/calendar/generate
+**POST** `/api/v1/calendar/generate`
 
-Generate calendar events from the user's timetable.
+Generates calendar events automatically from the user's timetable.
+
+**Response**
+
+```json
+{
+  "success": true,
+  "message": "Calendar events generated successfully"
+}
+```
 
 ---
 
 ### Create Calendar Event
 
-POST /api/v1/calendar/events
+**POST** `/api/v1/calendar/events`
 
-Create a new calendar event.
+Creates a new calendar event.
+
+**Request**
+
+```json
+{
+  "title": "Operating Systems",
+  "description": "Regular Lecture",
+  "type": "class",
+  "startDateTime": "2026-08-01T09:00:00",
+  "endDateTime": "2026-08-01T10:00:00",
+  "location": "Room 204"
+}
+```
+
+**Response**
+
+```json
+{
+  "success": true,
+  "eventId": "event001"
+}
+```
 
 ---
 
 ### Get Daily Schedule
 
-GET /api/v1/calendar/daily
+**GET** `/api/v1/calendar/daily?date=2026-08-01`
 
-Return all events for the selected day.
+Returns all scheduled events for the specified day.
+
+**Response**
+
+```json
+{
+  "date": "2026-08-01",
+  "events": [
+    {
+      "title": "Operating Systems",
+      "startTime": "09:00",
+      "endTime": "10:00"
+    }
+  ]
+}
+```
 
 ---
 
 ### Get Upcoming Events
 
-GET /api/v1/calendar/upcoming
+**GET** `/api/v1/calendar/upcoming`
 
-Return upcoming classes, exams and assignments.
+Returns upcoming classes, exams, and assignments.
 
 ---
 
 ### Create Exam Event
 
-POST /api/v1/calendar/exams
+**POST** `/api/v1/calendar/exams`
 
-Create exam events.
-
----
-
-### Update Event
-
-PUT /api/v1/calendar/events/{event_id}
-
-Update an existing event.
+Creates exam events in the calendar.
 
 ---
 
-### Delete Event
+### Update Calendar Event
 
-DELETE /api/v1/calendar/events/{event_id}
+**PUT** `/api/v1/calendar/events/{event_id}`
 
-Delete an existing event.
+Updates an existing calendar event.
+
+---
+
+### Delete Calendar Event
+
+**DELETE** `/api/v1/calendar/events/{event_id}`
+
+Deletes an existing calendar event.
 
 ---
 
 ## Timetable APIs
 
-GET /api/v1/timetable
+### Get Timetable
 
-Return the user's timetable.
+**GET** `/api/v1/timetable`
 
-POST /api/v1/timetable
+Returns the user's timetable.
 
-Create timetable.
+### Create Timetable
 
-PUT /api/v1/timetable/{id}
+**POST** `/api/v1/timetable`
 
-Update timetable.
+Creates a new timetable.
 
-DELETE /api/v1/timetable/{id}
+### Update Timetable
 
-Delete timetable.
+**PUT** `/api/v1/timetable/{id}`
 
-# Telegram Notification Service Design
+Updates an existing timetable.
 
-## Objective
+### Delete Timetable
 
-The Telegram Notification Service sends reminders and notifications to users.
+**DELETE** `/api/v1/timetable/{id}`
 
-Supported notifications:
-
-- Daily Schedule
-- Class Reminder
-- Exam Reminder
-- Assignment Reminder
+Deletes a timetable.
 
 ---
 
-## Architecture
+## Telegram Notification Service Design
 
+The Notification Engine is responsible for delivering timely reminders to users through Telegram. It works together with the Calendar Engine by monitoring upcoming events and triggering reminders before scheduled classes, exams, and assignment deadlines.
+
+### Objectives
+
+- Daily Schedule Notifications
+- Class Reminders
+- Exam Reminders
+- Assignment Reminders
+
+---
+
+### Architecture
+
+```
 User
-
-↓
-
+   │
+   ▼
 Calendar Engine
-
-↓
-
+   │
+   ▼
 Reminder Scheduler
-
-↓
-
+   │
+   ▼
 Notification Service
-
-↓
-
+   │
+   ▼
 Telegram Bot API
-
-↓
-
+   │
+   ▼
 Telegram User
+```
 
 ---
 
-## Workflow
+### Workflow
 
-1. Calendar Engine generates events.
-2. Reminder Scheduler checks pending reminders.
-3. Notification Service prepares the message.
-4. Telegram Bot API sends the notification.
-5. Notification history is stored in Firestore.
-
----
-
-## Firestore Collections
-
-- calendar_events
-- reminders
-- notifications
+1. The Calendar Engine generates calendar events from the timetable or exams.
+2. The Reminder Scheduler runs at regular intervals and checks Firestore for due reminders.
+3. The Notification Service formats the reminder message.
+4. The Telegram Service sends the notification using the Telegram Bot API.
+5. The notification status and delivery history are stored in Firestore for tracking.
 
 ---
 
-## Notification Types
+### Firestore Collections
+
+| Collection | Purpose |
+|------------|---------|
+| calendar_events | Stores calendar events |
+| reminders | Stores reminder schedules |
+| notifications | Stores notification history |
+
+---
+
+### Notification Types
 
 | Type | Description |
 |------|-------------|
-| Daily Schedule | Morning schedule |
-| Class Reminder | Before class |
-| Exam Reminder | Before exam |
-| Assignment Reminder | Before assignment deadline |
+| Daily Schedule | Morning summary of the day's schedule |
+| Class Reminder | Sent before a scheduled lecture |
+| Exam Reminder | Sent before an upcoming exam |
+| Assignment Reminder | Sent before an assignment deadline |
 
 ---
 
-## Future Improvements
+### Future Improvements
 
-- Push Notifications
-- Email Notifications
-- Rich Telegram Messages
-- Custom Reminder Times
+- User-configurable reminder timings
+- Push notification support
+- Email notification support
+- Rich Telegram messages with inline buttons
+- Retry mechanism for failed notifications
+- Notification analytics and delivery tracking
